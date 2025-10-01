@@ -3,7 +3,7 @@ import os
 import hashlib
 import re
 from fastapi import FastAPI, Depends, UploadFile, Form, HTTPException, Body
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from fastapi.requests import Request
@@ -18,16 +18,13 @@ from models import Post, Tag
 os.makedirs(Config.UPLOAD_DIR, exist_ok=True)
 os.makedirs("static", exist_ok=True)
 os.makedirs("templates", exist_ok=True)
-Config.THUMBNAIL_DIR = "thumbnails"
-os.makedirs(Config.THUMBNAIL_DIR, exist_ok=True)
+os.makedirs(Config.THUMBNAILS_DIR, exist_ok=True)
 
 # --- init app ---
 app = FastAPI(title="Booru")
 
-# mount static and uploads AFTER folders are created
 app.mount("/static", StaticFiles(directory="static"), name="static")
-app.mount("/uploads", StaticFiles(directory=Config.UPLOAD_DIR), name="uploads")
-app.mount("/thumbnails", StaticFiles(directory=Config.THUMBNAIL_DIR), name="thumbnails")
+
 templates = Jinja2Templates(directory="templates")
 
 # create DB on first run
@@ -48,12 +45,6 @@ def calculate_hashes(file_bytes: bytes):
 
 
 def sanitize_tag(tag: str) -> str:
-    """
-    Разрешаем только:
-    - латинские буквы a-z
-    - цифры 0-9
-    - символы _ и -
-    """
     if not re.match(r"^[a-z0-9_-]+$", tag):
         raise ValueError(f"Invalid tag: {tag}. Allowed: [a-z0-9_-]")
     return tag
@@ -65,7 +56,7 @@ def generate_thumbnail(source_path: str, dest_path: str, size=(300, 300)):
         with Image.open(source_path) as img:
             if img.mode in ("RGBA", "P"):
                 img = img.convert("RGB")
-            img.thumbnail(size, Image.LANCZOS)  # сохраняем пропорции
+            img.thumbnail(size, Image.LANCZOS)
             img.save(dest_path, "JPEG", quality=70)
     except Exception as e:
         print(f"❌ Ошибка при создании эскиза: {e}")
@@ -99,7 +90,6 @@ def update_post_tags(
         raise HTTPException(status_code=404, detail="Post not found")
 
     post.tags.clear()
-
     for raw in tags:
         raw = raw.strip().lower()
         if not raw:
@@ -223,7 +213,7 @@ async def upload_file(
     thumbnail_name = None
     if file_type == "image":
         thumbnail_name = f"{sha256}_{md5}.jpg"
-        thumb_path = os.path.join(Config.THUMBNAIL_DIR, thumbnail_name)
+        thumb_path = os.path.join(Config.THUMBNAILS_DIR, thumbnail_name)
         generate_thumbnail(file_path, thumb_path)
 
     tags_list = []
@@ -256,6 +246,23 @@ async def upload_file(
         "md5": md5,
         "tags": tags_list
     }
+
+
+# --- file serving ---
+@app.get("/api/files/{filename}")
+async def serve_file(filename: str):
+    file_path = os.path.join(Config.UPLOAD_DIR, filename)
+    if not os.path.exists(file_path):
+        raise HTTPException(status_code=404, detail="File not found")
+    return FileResponse(file_path)
+
+
+@app.get("/api/thumbnails/{filename}")
+async def serve_thumbnail(filename: str):
+    file_path = os.path.join(Config.THUMBNAILS_DIR, filename)
+    if not os.path.exists(file_path):
+        raise HTTPException(status_code=404, detail="Thumbnail not found")
+    return FileResponse(file_path)
 
 
 if __name__ == "__main__":

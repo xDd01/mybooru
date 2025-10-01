@@ -40,14 +40,16 @@ async function loadPosts(tag = currentTag, page = currentPage, replace = false) 
   data.results.forEach(post => {
     const div = document.createElement("div");
     div.className = "masonry-item";
-    
+
     if (post.file_type === "image") {
+      const thumbUrl = `/api/thumbnails/${post.thumbnail}`;
       div.innerHTML = `<a href="/post/${post.id}">
-                         <img src="/thumbnails/${post.filename}" alt="">
+                         <img src="${thumbUrl}" alt="">
                        </a>`;
     } else {
+      const fileUrl = `/api/files/${post.filename}`;
       div.innerHTML = `<a href="/post/${post.id}">
-                         <video src="/uploads/${post.filename}" controls></video>
+                         <video src="${fileUrl}" muted></video>
                        </a>`;
     }
     gallery.appendChild(div);
@@ -76,7 +78,6 @@ nextPageBtn.addEventListener("click", () => {
   loadPosts(currentTag, currentPage + 1);
 });
 
-// Переход на страницу
 goPageBtn.addEventListener("click", () => {
   let page = parseInt(pageInput.value);
   if (isNaN(page) || page < 1) return;
@@ -84,7 +85,6 @@ goPageBtn.addEventListener("click", () => {
   loadPosts(currentTag, page);
 });
 
-// Поиск
 searchForm.addEventListener("submit", (e) => {
   e.preventDefault();
   const tag = searchInput.value.trim();
@@ -92,7 +92,6 @@ searchForm.addEventListener("submit", (e) => {
   suggestionsBox.innerHTML = "";
 });
 
-// Автоподсказки
 searchInput.addEventListener("input", async () => {
   const query = searchInput.value.trim();
   if (query.length < 2) {
@@ -123,14 +122,12 @@ document.addEventListener("click", e => {
   }
 });
 
-// Читаем параметры из URL при загрузке
 window.addEventListener("DOMContentLoaded", () => {
   const params = new URLSearchParams(window.location.search);
   currentTag = params.get("tag") || "";
   currentPage = parseInt(params.get("page") || "1");
   currentLimit = parseInt(params.get("limit") || 20);
 
-  // Приоритет у сохранённого лимита
   const savedLimit = localStorage.getItem("limit");
   if (savedLimit) {
     currentLimit = parseInt(savedLimit);
@@ -141,7 +138,6 @@ window.addEventListener("DOMContentLoaded", () => {
   loadPosts(currentTag, currentPage, true);
 });
 
-// Поддержка кнопок назад/вперёд
 window.addEventListener("popstate", () => {
   const params = new URLSearchParams(window.location.search);
   currentTag = params.get("tag") || "";
@@ -158,7 +154,6 @@ window.addEventListener("popstate", () => {
   loadPosts(currentTag, currentPage, true);
 });
 
-// Обработка изменения лимита
 limitSelect.addEventListener("change", () => {
   currentLimit = parseInt(limitSelect.value);
   localStorage.setItem("limit", currentLimit);

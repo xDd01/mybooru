@@ -6,5 +6,5 @@ class Config:
     DB_PATH = os.path.join(BASE_DIR, "booru.db")
     SQLALCHEMY_DATABASE_URL = f"sqlite:///{DB_PATH}"
     UPLOAD_DIR = os.path.join(BASE_DIR, "uploads")
-    THUMBANILS_DIR = os.path.join(BASE_DIR, "thumbnails")
+    THUMBNAILS_DIR = os.path.join(BASE_DIR, "thumbnails")
     ALLOWED_EXTENSIONS = {"png", "jpg", "jpeg", "gif", "mp4", "webm"}
