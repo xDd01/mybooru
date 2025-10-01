@@ -2,28 +2,32 @@
 import os
 import hashlib
 import re
-from fastapi import FastAPI, Depends, UploadFile, Form, HTTPException
+from fastapi import FastAPI, Depends, UploadFile, Form, HTTPException, Body
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from fastapi.requests import Request
 from sqlalchemy.orm import Session
+from PIL import Image
 
 from config import Config
 from database import Base, engine, get_db
 from models import Post, Tag
 
 # --- ensure folders exist ---
-os.makedirs(Config.UPLOAD_FOLDER, exist_ok=True)
+os.makedirs(Config.UPLOAD_DIR, exist_ok=True)
 os.makedirs("static", exist_ok=True)
 os.makedirs("templates", exist_ok=True)
+Config.THUMBNAIL_DIR = "thumbnails"
+os.makedirs(Config.THUMBNAIL_DIR, exist_ok=True)
 
 # --- init app ---
 app = FastAPI(title="Booru")
 
 # mount static and uploads AFTER folders are created
 app.mount("/static", StaticFiles(directory="static"), name="static")
-app.mount("/uploads", StaticFiles(directory=Config.UPLOAD_FOLDER), name="uploads")
+app.mount("/uploads", StaticFiles(directory=Config.UPLOAD_DIR), name="uploads")
+app.mount("/thumbnails", StaticFiles(directory=Config.THUMBNAIL_DIR), name="thumbnails")
 templates = Jinja2Templates(directory="templates")
 
 # create DB on first run
@@ -55,24 +59,35 @@ def sanitize_tag(tag: str) -> str:
     return tag
 
 
+def generate_thumbnail(source_path: str, dest_path: str, size=(300, 300)):
+    """Создание миниатюры с сохранением пропорций"""
+    try:
+        with Image.open(source_path) as img:
+            if img.mode in ("RGBA", "P"):
+                img = img.convert("RGB")
+            img.thumbnail(size, Image.LANCZOS)  # сохраняем пропорции
+            img.save(dest_path, "JPEG", quality=70)
+    except Exception as e:
+        print(f"❌ Ошибка при создании эскиза: {e}")
+
+
 # --- frontend pages ---
 @app.get("/", response_class=HTMLResponse)
 async def index_page(request: Request):
     return templates.TemplateResponse("index.html", {"request": request})
 
+
 @app.get("/upload", response_class=HTMLResponse)
 async def upload_page(request: Request):
     return templates.TemplateResponse("upload.html", {"request": request})
+
 
 @app.get("/post/{post_id}", response_class=HTMLResponse)
 async def post_page(request: Request, post_id: int):
     return templates.TemplateResponse("post.html", {"request": request, "post_id": post_id})
 
 
-
 # --- API ---
-from fastapi import Body
-
 @app.put("/api/posts/{post_id}/tags")
 def update_post_tags(
     post_id: int,
@@ -83,10 +98,8 @@ def update_post_tags(
     if not post:
         raise HTTPException(status_code=404, detail="Post not found")
 
-    # очищаем старые теги
     post.tags.clear()
 
-    # валидация и добавление новых
     for raw in tags:
         raw = raw.strip().lower()
         if not raw:
@@ -103,10 +116,7 @@ def update_post_tags(
     db.commit()
     db.refresh(post)
 
-    return {
-        "id": post.id,
-        "tags": [t.name for t in post.tags]
-    }
+    return {"id": post.id, "tags": [t.name for t in post.tags]}
 
 
 @app.delete("/api/posts/{post_id}")
@@ -115,14 +125,15 @@ def delete_post(post_id: int, db: Session = Depends(get_db)):
     if not post:
         raise HTTPException(status_code=404, detail="Post not found")
 
-    # удалить файл с диска
-    file_path = os.path.join(Config.UPLOAD_FOLDER, post.filename)
+    file_path = os.path.join(Config.UPLOAD_DIR, post.filename)
     if os.path.exists(file_path):
         os.remove(file_path)
 
     db.delete(post)
     db.commit()
     return {"status": "deleted", "id": post_id}
+
+
 @app.get("/api/posts")
 def get_posts(
     tag: str = None,
@@ -149,7 +160,8 @@ def get_posts(
                 "id": p.id,
                 "filename": p.filename,
                 "file_type": p.file_type,
-                "tags": [t.name for t in p.tags]
+                "tags": [t.name for t in p.tags],
+                "thumbnail": f"{p.filename.rsplit('.', 1)[0]}.jpg" if p.file_type == "image" else None
             } for p in posts
         ]
     }
@@ -164,8 +176,10 @@ def get_post(post_id: int, db: Session = Depends(get_db)):
         "id": post.id,
         "filename": post.filename,
         "file_type": post.file_type,
-        "tags": [t.name for t in post.tags]
+        "tags": [t.name for t in post.tags],
+        "thumbnail": f"{post.filename.rsplit('.', 1)[0]}.jpg" if post.file_type == "image" else None
     }
+
 
 @app.get("/api/tags")
 def search_tags(query: str = "", db: Session = Depends(get_db)):
@@ -188,11 +202,9 @@ async def upload_file(
     sha256, md5 = calculate_hashes(file_bytes)
     ext = file.filename.rsplit(".", 1)[1].lower()
 
-    # имя файла = sha256_md5.ext
     unique_name = f"{sha256}_{md5}.{ext}"
-    file_path = os.path.join(Config.UPLOAD_FOLDER, unique_name)
+    file_path = os.path.join(Config.UPLOAD_DIR, unique_name)
 
-    # проверка по базе
     existing_post = db.query(Post).filter_by(filename=unique_name).first()
     if existing_post:
         return {
@@ -201,16 +213,19 @@ async def upload_file(
             "filename": existing_post.filename
         }
 
-    # сохраняем файл, если его ещё нет
     if not os.path.exists(file_path):
         with open(file_path, "wb") as f:
             f.write(file_bytes)
 
     file_type = "video" if ext in ["mp4", "webm"] else "image"
-
     post = Post(filename=unique_name, file_type=file_type)
 
-    # обработка тегов с валидацией
+    thumbnail_name = None
+    if file_type == "image":
+        thumbnail_name = f"{sha256}_{md5}.jpg"
+        thumb_path = os.path.join(Config.THUMBNAIL_DIR, thumbnail_name)
+        generate_thumbnail(file_path, thumb_path)
+
     tags_list = []
     for raw in tags.split(","):
         raw = raw.strip().lower()
@@ -236,16 +251,13 @@ async def upload_file(
         "status": "ok",
         "id": post.id,
         "filename": unique_name,
+        "thumbnail": thumbnail_name,
         "sha256": sha256,
         "md5": md5,
         "tags": tags_list
     }
 
+
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run(
-        "main:app",
-        host="0.0.0.0",
-        port=8000,
-        reload=True  # удобно при разработке
-    )
+    uvicorn.run("main:app", host="0.0.0.0", port=8000, reload=True)

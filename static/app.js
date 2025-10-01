@@ -40,9 +40,10 @@ async function loadPosts(tag = currentTag, page = currentPage, replace = false) 
   data.results.forEach(post => {
     const div = document.createElement("div");
     div.className = "masonry-item";
+    
     if (post.file_type === "image") {
       div.innerHTML = `<a href="/post/${post.id}">
-                         <img src="/uploads/${post.filename}" alt="">
+                         <img src="/thumbnails/${post.filename}" alt="">
                        </a>`;
     } else {
       div.innerHTML = `<a href="/post/${post.id}">
