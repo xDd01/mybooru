@@ -14,6 +14,7 @@ let currentTag = "";
 let totalPages = null;
 let currentLimit = 20;
 
+/* -------- Обновление URL -------- */
 function updateURL(replace = false) {
   const params = new URLSearchParams();
   if (currentTag) params.set("tag", currentTag);
@@ -28,29 +29,39 @@ function updateURL(replace = false) {
   }
 }
 
+/* -------- Загрузка постов -------- */
 async function loadPosts(tag = currentTag, page = currentPage, replace = false) {
   currentTag = tag;
   currentPage = page;
   updateURL(replace);
 
   gallery.innerHTML = "";
-  const res = await fetch(`/api/posts?tag=${encodeURIComponent(tag)}&page=${page}&limit=${currentLimit}`);
+
+  const query = encodeURIComponent(tag);
+  const res = await fetch(`${BASE_URL}/api/posts?tag=${query}&page=${page}&limit=${currentLimit}`);
   const data = await res.json();
+
+  if (!data.results || data.results.length === 0) {
+    gallery.innerHTML = "<p class='text-muted text-center mt-4'>Ничего не найдено 😿</p>";
+    return;
+  }
 
   data.results.forEach(post => {
     const div = document.createElement("div");
     div.className = "masonry-item";
 
     if (post.file_type === "image") {
-      const thumbUrl = `/api/thumbnails/${post.thumbnail}`;
-      div.innerHTML = `<a href="/post/${post.id}">
-                         <img src="${thumbUrl}" alt="">
-                       </a>`;
+      const thumbUrl = `${BASE_URL}/api/thumbnails/${encodeURIComponent(post.thumbnail)}`;
+      div.innerHTML = `
+        <a href="/post/${post.id}">
+          <img src="${thumbUrl}" alt="${post.tags.join(', ')}">
+        </a>`;
     } else {
-      const fileUrl = `/api/files/${post.filename}`;
-      div.innerHTML = `<a href="/post/${post.id}">
-                         <video src="${fileUrl}" muted></video>
-                       </a>`;
+      const fileUrl = `${BASE_URL}/api/files/${encodeURIComponent(post.filename)}`;
+      div.innerHTML = `
+        <a href="/post/${post.id}">
+          <video src="${fileUrl}" muted></video>
+        </a>`;
     }
     gallery.appendChild(div);
   });
@@ -69,14 +80,11 @@ async function loadPosts(tag = currentTag, page = currentPage, replace = false) 
   pageInput.value = currentPage;
 }
 
+/* -------- Навигация по страницам -------- */
 prevPageBtn.addEventListener("click", () => {
-  if (currentPage > 1) {
-    loadPosts(currentTag, currentPage - 1);
-  }
+  if (currentPage > 1) loadPosts(currentTag, currentPage - 1);
 });
-nextPageBtn.addEventListener("click", () => {
-  loadPosts(currentTag, currentPage + 1);
-});
+nextPageBtn.addEventListener("click", () => loadPosts(currentTag, currentPage + 1));
 
 goPageBtn.addEventListener("click", () => {
   let page = parseInt(pageInput.value);
@@ -85,6 +93,7 @@ goPageBtn.addEventListener("click", () => {
   loadPosts(currentTag, page);
 });
 
+/* -------- Поиск -------- */
 searchForm.addEventListener("submit", (e) => {
   e.preventDefault();
   const tag = searchInput.value.trim();
@@ -92,14 +101,18 @@ searchForm.addEventListener("submit", (e) => {
   suggestionsBox.innerHTML = "";
 });
 
+/* -------- Автоподсказки (по последнему тегу) -------- */
 searchInput.addEventListener("input", async () => {
-  const query = searchInput.value.trim();
-  if (query.length < 2) {
+  const fullQuery = searchInput.value.trim();
+  const parts = fullQuery.split(",");
+  const lastPart = parts[parts.length - 1].trim().replace(/^-/, ""); // текущий тег без минуса
+
+  if (lastPart.length < 2) {
     suggestionsBox.innerHTML = "";
     return;
   }
 
-  const res = await fetch(`/api/tags?query=${encodeURIComponent(query)}`);
+  const res = await fetch(`${BASE_URL}/api/tags?query=${encodeURIComponent(lastPart)}`);
   const tags = await res.json();
 
   suggestionsBox.innerHTML = '';
@@ -107,21 +120,27 @@ searchInput.addEventListener("input", async () => {
     const li = document.createElement("li");
     li.className = "list-group-item list-group-item-action";
     li.textContent = tag;
+
     li.onclick = () => {
-      searchInput.value = tag;
+      // заменяем последний тег в строке на выбранный
+      parts[parts.length - 1] = fullQuery.endsWith(" -") ? `-${tag}` : tag;
+      searchInput.value = parts.join(", ") + ", ";
       suggestionsBox.innerHTML = "";
-      loadPosts(tag, 1);
+      searchInput.focus();
     };
+
     suggestionsBox.appendChild(li);
   });
 });
 
+/* -------- Закрытие подсказок -------- */
 document.addEventListener("click", e => {
   if (!searchInput.contains(e.target) && !suggestionsBox.contains(e.target)) {
     suggestionsBox.innerHTML = "";
   }
 });
 
+/* -------- Инициализация -------- */
 window.addEventListener("DOMContentLoaded", () => {
   const params = new URLSearchParams(window.location.search);
   currentTag = params.get("tag") || "";
@@ -129,15 +148,14 @@ window.addEventListener("DOMContentLoaded", () => {
   currentLimit = parseInt(params.get("limit") || 20);
 
   const savedLimit = localStorage.getItem("limit");
-  if (savedLimit) {
-    currentLimit = parseInt(savedLimit);
-  }
+  if (savedLimit) currentLimit = parseInt(savedLimit);
   limitSelect.value = currentLimit;
 
   searchInput.value = currentTag;
   loadPosts(currentTag, currentPage, true);
 });
 
+/* -------- Реакция на кнопки "Назад/Вперёд" -------- */
 window.addEventListener("popstate", () => {
   const params = new URLSearchParams(window.location.search);
   currentTag = params.get("tag") || "";
@@ -145,15 +163,14 @@ window.addEventListener("popstate", () => {
   currentLimit = parseInt(params.get("limit") || 20);
 
   const savedLimit = localStorage.getItem("limit");
-  if (savedLimit) {
-    currentLimit = parseInt(savedLimit);
-  }
+  if (savedLimit) currentLimit = parseInt(savedLimit);
   limitSelect.value = currentLimit;
 
   searchInput.value = currentTag;
   loadPosts(currentTag, currentPage, true);
 });
 
+/* -------- Смена лимита -------- */
 limitSelect.addEventListener("change", () => {
   currentLimit = parseInt(limitSelect.value);
   localStorage.setItem("limit", currentLimit);

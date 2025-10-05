@@ -10,14 +10,13 @@ from fastapi.requests import Request
 from sqlalchemy.orm import Session
 from PIL import Image
 
+
 from config import Config
 from database import Base, engine, get_db
 from models import Post, Tag
 
 # --- ensure folders exist ---
 os.makedirs(Config.UPLOAD_DIR, exist_ok=True)
-os.makedirs("static", exist_ok=True)
-os.makedirs("templates", exist_ok=True)
 os.makedirs(Config.THUMBNAILS_DIR, exist_ok=True)
 
 # --- init app ---
@@ -132,14 +131,32 @@ def get_posts(
     db: Session = Depends(get_db)
 ):
     query = db.query(Post)
+
     if tag:
-        query = query.join(Post.tags).filter(Tag.name == tag)
+        # Разделяем по запятым или пробелам
+        tags = [t.strip() for t in tag.replace(",", " ").split() if t.strip()]
+
+        include_tags = [t for t in tags if not t.startswith("-")]
+        exclude_tags = [t[1:] for t in tags if t.startswith("-")]
+
+        if include_tags:
+            # Посты, у которых есть хотя бы один из нужных тегов
+            query = query.join(Post.tags).filter(Tag.name.in_(include_tags)).distinct()
+
+        if exclude_tags:
+            # Исключаем посты, у которых есть хотя бы один из запрещённых тегов
+            query = query.filter(
+                ~Post.tags.any(Tag.name.in_(exclude_tags))
+            )
 
     total = query.count()
-    posts = query.order_by(Post.created_at.desc()) \
-                 .offset((page - 1) * limit) \
-                 .limit(limit) \
-                 .all()
+
+    posts = (
+        query.order_by(Post.created_at.desc())
+        .offset((page - 1) * limit)
+        .limit(limit)
+        .all()
+    )
 
     return {
         "total": total,
