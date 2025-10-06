@@ -8,3 +8,6 @@ class Config:
     UPLOAD_DIR = os.path.join(BASE_DIR, "uploads")
     THUMBNAILS_DIR = os.path.join(BASE_DIR, "thumbnails")
     ALLOWED_EXTENSIONS = {"png", "jpg", "jpeg", "gif", "mp4", "webm"}
+    ADMIN_LOGIN = "admin"
+    ADMIN_PASSWORD = "password123"
+    ADMIN_TOKEN = "supersecret123"

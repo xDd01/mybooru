@@ -1,38 +1,36 @@
 #!/usr/bin/env python3
 import os
-import hashlib
 import re
-from fastapi import FastAPI, Depends, UploadFile, Form, HTTPException, Body
-from fastapi.responses import HTMLResponse, FileResponse
+import hashlib
+from fastapi import (
+    FastAPI, Depends, UploadFile, Form, HTTPException, Body, Request, Response
+)
+from fastapi.responses import HTMLResponse, FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
-from fastapi.requests import Request
 from sqlalchemy.orm import Session
 from PIL import Image
-
 
 from config import Config
 from database import Base, engine, get_db
 from models import Post, Tag
 
-# --- ensure folders exist ---
+# --- Ensure folders exist ---
 os.makedirs(Config.UPLOAD_DIR, exist_ok=True)
 os.makedirs(Config.THUMBNAILS_DIR, exist_ok=True)
 
-# --- init app ---
+# --- Init app ---
 app = FastAPI(title="Booru")
-
 app.mount("/static", StaticFiles(directory="static"), name="static")
-
 templates = Jinja2Templates(directory="templates")
 
-# create DB on first run
+# --- Create DB on first run ---
 if not os.path.exists(Config.DB_PATH):
     Base.metadata.create_all(bind=engine)
     print("✅ База данных создана:", Config.DB_PATH)
 
 
-# --- helpers ---
+# --- Helpers ---
 def allowed_file(filename: str) -> bool:
     return "." in filename and filename.rsplit(".", 1)[1].lower() in Config.ALLOWED_EXTENSIONS
 
@@ -61,7 +59,40 @@ def generate_thumbnail(source_path: str, dest_path: str, size=(300, 300)):
         print(f"❌ Ошибка при создании эскиза: {e}")
 
 
-# --- frontend pages ---
+# --- AUTH HELPERS ---
+def verify_admin(request: Request):
+    token = request.cookies.get("admin_token")
+    if token != Config.ADMIN_TOKEN:
+        raise HTTPException(status_code=403, detail="Not authorized")
+    return True
+
+
+@app.post("/api/login")
+async def login(response: Response, data: dict = Body(...)):
+    username = data.get("username")
+    password = data.get("password")
+    if username == Config.ADMIN_LOGIN and password == Config.ADMIN_PASSWORD:
+        resp = JSONResponse({"status": "ok"})
+        resp.set_cookie(
+            key="admin_token",
+            value=Config.ADMIN_TOKEN,
+            httponly=True,
+            secure=False,  # установить True при HTTPS
+            samesite="lax",
+            max_age=3600 * 24 * 7,
+        )
+        return resp
+    raise HTTPException(status_code=401, detail="Invalid credentials")
+
+
+@app.post("/api/logout")
+async def logout(response: Response):
+    resp = JSONResponse({"status": "logged_out"})
+    resp.delete_cookie("admin_token")
+    return resp
+
+
+# --- FRONTEND PAGES ---
 @app.get("/", response_class=HTMLResponse)
 async def index_page(request: Request):
     return templates.TemplateResponse("index.html", {"request": request})
@@ -77,12 +108,82 @@ async def post_page(request: Request, post_id: int):
     return templates.TemplateResponse("post.html", {"request": request, "post_id": post_id})
 
 
-# --- API ---
+@app.get("/login", response_class=HTMLResponse)
+async def login_page(request: Request):
+    return templates.TemplateResponse("login.html", {"request": request})
+
+
+# --- API ROUTES ---
+@app.get("/api/posts")
+def get_posts(
+    tag: str = None,
+    page: int = 1,
+    limit: int = 20,
+    db: Session = Depends(get_db),
+    _admin: bool = Depends(verify_admin)
+):
+    query = db.query(Post)
+
+    if tag:
+        # Разделяем по запятым или пробелам
+        tags = [t.strip() for t in tag.replace(",", " ").split() if t.strip()]
+        include_tags = [t for t in tags if not t.startswith("-")]
+        exclude_tags = [t[1:] for t in tags if t.startswith("-")]
+
+        if include_tags:
+            query = query.join(Post.tags).filter(Tag.name.in_(include_tags)).distinct()
+        if exclude_tags:
+            query = query.filter(~Post.tags.any(Tag.name.in_(exclude_tags)))
+
+    total = query.count()
+    posts = (
+        query.order_by(Post.created_at.desc())
+        .offset((page - 1) * limit)
+        .limit(limit)
+        .all()
+    )
+
+    return {
+        "total": total,
+        "page": page,
+        "limit": limit,
+        "results": [
+            {
+                "id": p.id,
+                "filename": p.filename,
+                "file_type": p.file_type,
+                "tags": [t.name for t in p.tags],
+                "thumbnail": f"{p.filename.rsplit('.', 1)[0]}.jpg"
+                if p.file_type == "image"
+                else None,
+            }
+            for p in posts
+        ],
+    }
+
+
+@app.get("/api/posts/{post_id}")
+def get_post(post_id: int, db: Session = Depends(get_db), _admin: bool = Depends(verify_admin)):
+    post = db.query(Post).get(post_id)
+    if not post:
+        raise HTTPException(status_code=404, detail="Post not found")
+    return {
+        "id": post.id,
+        "filename": post.filename,
+        "file_type": post.file_type,
+        "tags": [t.name for t in post.tags],
+        "thumbnail": f"{post.filename.rsplit('.', 1)[0]}.jpg"
+        if post.file_type == "image"
+        else None,
+    }
+
+
 @app.put("/api/posts/{post_id}/tags")
 def update_post_tags(
     post_id: int,
     tags: list[str] = Body(...),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    _admin: bool = Depends(verify_admin)
 ):
     post = db.query(Post).get(post_id)
     if not post:
@@ -104,12 +205,11 @@ def update_post_tags(
 
     db.commit()
     db.refresh(post)
-
     return {"id": post.id, "tags": [t.name for t in post.tags]}
 
 
 @app.delete("/api/posts/{post_id}")
-def delete_post(post_id: int, db: Session = Depends(get_db)):
+def delete_post(post_id: int, db: Session = Depends(get_db), _admin: bool = Depends(verify_admin)):
     post = db.query(Post).get(post_id)
     if not post:
         raise HTTPException(status_code=404, detail="Post not found")
@@ -121,71 +221,6 @@ def delete_post(post_id: int, db: Session = Depends(get_db)):
     db.delete(post)
     db.commit()
     return {"status": "deleted", "id": post_id}
-
-
-@app.get("/api/posts")
-def get_posts(
-    tag: str = None,
-    page: int = 1,
-    limit: int = 20,
-    db: Session = Depends(get_db)
-):
-    query = db.query(Post)
-
-    if tag:
-        # Разделяем по запятым или пробелам
-        tags = [t.strip() for t in tag.replace(",", " ").split() if t.strip()]
-
-        include_tags = [t for t in tags if not t.startswith("-")]
-        exclude_tags = [t[1:] for t in tags if t.startswith("-")]
-
-        if include_tags:
-            # Посты, у которых есть хотя бы один из нужных тегов
-            query = query.join(Post.tags).filter(Tag.name.in_(include_tags)).distinct()
-
-        if exclude_tags:
-            # Исключаем посты, у которых есть хотя бы один из запрещённых тегов
-            query = query.filter(
-                ~Post.tags.any(Tag.name.in_(exclude_tags))
-            )
-
-    total = query.count()
-
-    posts = (
-        query.order_by(Post.created_at.desc())
-        .offset((page - 1) * limit)
-        .limit(limit)
-        .all()
-    )
-
-    return {
-        "total": total,
-        "page": page,
-        "limit": limit,
-        "results": [
-            {
-                "id": p.id,
-                "filename": p.filename,
-                "file_type": p.file_type,
-                "tags": [t.name for t in p.tags],
-                "thumbnail": f"{p.filename.rsplit('.', 1)[0]}.jpg" if p.file_type == "image" else None
-            } for p in posts
-        ]
-    }
-
-
-@app.get("/api/posts/{post_id}")
-def get_post(post_id: int, db: Session = Depends(get_db)):
-    post = db.query(Post).get(post_id)
-    if not post:
-        raise HTTPException(status_code=404, detail="Post not found")
-    return {
-        "id": post.id,
-        "filename": post.filename,
-        "file_type": post.file_type,
-        "tags": [t.name for t in post.tags],
-        "thumbnail": f"{post.filename.rsplit('.', 1)[0]}.jpg" if post.file_type == "image" else None
-    }
 
 
 @app.get("/api/tags")
@@ -200,7 +235,8 @@ def search_tags(query: str = "", db: Session = Depends(get_db)):
 async def upload_file(
     file: UploadFile,
     tags: str = Form(""),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    _admin: bool = Depends(verify_admin)
 ):
     if not allowed_file(file.filename):
         raise HTTPException(status_code=400, detail="Invalid file type")
@@ -208,46 +244,35 @@ async def upload_file(
     file_bytes = await file.read()
     sha256, md5 = calculate_hashes(file_bytes)
     ext = file.filename.rsplit(".", 1)[1].lower()
-
     unique_name = f"{sha256}_{md5}.{ext}"
     file_path = os.path.join(Config.UPLOAD_DIR, unique_name)
 
     existing_post = db.query(Post).filter_by(filename=unique_name).first()
     if existing_post:
-        return {
-            "status": "exists",
-            "id": existing_post.id,
-            "filename": existing_post.filename
-        }
+        return {"status": "exists", "id": existing_post.id, "filename": existing_post.filename}
 
-    if not os.path.exists(file_path):
-        with open(file_path, "wb") as f:
-            f.write(file_bytes)
+    with open(file_path, "wb") as f:
+        f.write(file_bytes)
 
     file_type = "video" if ext in ["mp4", "webm"] else "image"
     post = Post(filename=unique_name, file_type=file_type)
 
-    thumbnail_name = None
     if file_type == "image":
-        thumbnail_name = f"{sha256}_{md5}.jpg"
-        thumb_path = os.path.join(Config.THUMBNAILS_DIR, thumbnail_name)
+        thumb_name = f"{sha256}_{md5}.jpg"
+        thumb_path = os.path.join(Config.THUMBNAILS_DIR, thumb_name)
         generate_thumbnail(file_path, thumb_path)
 
-    tags_list = []
     for raw in tags.split(","):
         raw = raw.strip().lower()
         if not raw:
             continue
         try:
             clean = sanitize_tag(raw)
-            tags_list.append(clean)
         except ValueError as e:
             raise HTTPException(status_code=400, detail=str(e))
-
-    for name in tags_list:
-        tag = db.query(Tag).filter_by(name=name).first()
+        tag = db.query(Tag).filter_by(name=clean).first()
         if not tag:
-            tag = Tag(name=name)
+            tag = Tag(name=clean)
         post.tags.append(tag)
 
     db.add(post)
@@ -258,16 +283,14 @@ async def upload_file(
         "status": "ok",
         "id": post.id,
         "filename": unique_name,
-        "thumbnail": thumbnail_name,
-        "sha256": sha256,
-        "md5": md5,
-        "tags": tags_list
+        "file_type": file_type,
+        "tags": [t.name for t in post.tags],
     }
 
 
-# --- file serving ---
+# --- File serving ---
 @app.get("/api/files/{filename}")
-async def serve_file(filename: str):
+async def serve_file(filename: str, _admin: bool = Depends(verify_admin)):
     file_path = os.path.join(Config.UPLOAD_DIR, filename)
     if not os.path.exists(file_path):
         raise HTTPException(status_code=404, detail="File not found")
@@ -275,13 +298,14 @@ async def serve_file(filename: str):
 
 
 @app.get("/api/thumbnails/{filename}")
-async def serve_thumbnail(filename: str):
+async def serve_thumbnail(filename: str, _admin: bool = Depends(verify_admin)):
     file_path = os.path.join(Config.THUMBNAILS_DIR, filename)
     if not os.path.exists(file_path):
         raise HTTPException(status_code=404, detail="Thumbnail not found")
     return FileResponse(file_path)
 
 
+# --- MAIN ---
 if __name__ == "__main__":
     import uvicorn
     uvicorn.run("main:app", host="0.0.0.0", port=8000, reload=True)
