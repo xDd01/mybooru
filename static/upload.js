@@ -1,5 +1,3 @@
-import { BASE_URL } from "./config.js";
-
 const dropZone = document.getElementById("dropZone");
 const fileInput = document.getElementById("fileInput");
 const preview = document.getElementById("preview");
