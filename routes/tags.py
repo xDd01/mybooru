@@ -5,7 +5,7 @@ from models import Tag
 
 router = APIRouter(tags=["tags"])
 
-@router.get("/tags")
+@router.get("/api/tags")
 def search_tags(query: str = "", db: Session = Depends(get_db)):
     if not query:
         return []

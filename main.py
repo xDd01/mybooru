@@ -6,8 +6,7 @@ from fastapi.templating import Jinja2Templates
 
 from config import Config
 from database import Base, engine
-from routes import frontend, posts, files, tags
-from auth import auth_router
+from routes import frontend, posts, files, tags, auth
 
 # --- Ensure folders exist ---
 os.makedirs(Config.UPLOAD_DIR, exist_ok=True)
@@ -24,10 +23,10 @@ if not os.path.exists(Config.DB_PATH):
     print("✅ База данных создана:", Config.DB_PATH)
 
 # --- Routers ---
-app.include_router(auth_router, prefix="/api")
-app.include_router(posts.router, prefix="/api")
-app.include_router(tags.router, prefix="/api")
-app.include_router(files.router, prefix="/api")
+app.include_router(auth.router)
+app.include_router(posts.router)
+app.include_router(tags.router)
+app.include_router(files.router)
 app.include_router(frontend.router)
 
 # --- MAIN ---

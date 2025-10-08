@@ -84,3 +84,11 @@ body {
   margin-top: 10px;
 }
 
+img {
+  max-width: 90vw;  /* не шире окна */
+  max-height: 90vh; /* не выше окна */
+  width: auto;
+  height: auto;
+  object-fit: contain; /* сохраняет пропорции */
+  display: block;
+}

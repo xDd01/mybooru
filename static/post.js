@@ -17,9 +17,9 @@ function renderPost(post) {
   let media;
 
   if (post.file_type === "image") {
-    media = `<img src="${fileUrl}" id="auto_size_image" class="rounded mb-3" alt="post image">`;
+    media = `<img src="${fileUrl}" class="rounded mb-3" alt="post image">`;
   } else {
-    media = `<video src="${fileUrl}" id="auto_size_image" class="rounded mb-3" controls></video>`;
+    media = `<video src="${fileUrl}" class="rounded mb-3" controls></video>`;
   }
 
   const tags = post.tags
