@@ -1,5 +1,7 @@
-from sqlalchemy.orm import Session
 from typing import List, Optional
+
+from sqlalchemy.orm import Session
+
 from models import Post, Tag
 from utils.helpers import sanitize_tag
 
@@ -19,7 +21,9 @@ class PostRepository:
             include_tags = [t for t in tags if not t.startswith("-")]
             exclude_tags = [t[1:] for t in tags if t.startswith("-")]
             if include_tags:
-                query = query.join(Post.tags).filter(Tag.name.in_(include_tags)).distinct()
+                query = (
+                    query.join(Post.tags).filter(Tag.name.in_(include_tags)).distinct()
+                )
             if exclude_tags:
                 query = query.filter(~Post.tags.any(Tag.name.in_(exclude_tags)))
 

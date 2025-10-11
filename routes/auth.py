@@ -1,8 +1,9 @@
 # routes/auth.py
-from fastapi import APIRouter, HTTPException, Response, Depends, Request
+from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
+
 from config import Config
-from schemas import LoginRequest, LoginResponse, LogoutResponse, AuthStatus
+from schemas import AuthStatus, LoginRequest, LoginResponse, LogoutResponse
 
 router = APIRouter(tags=["auth"])
 
@@ -15,11 +16,11 @@ def verify_admin(request: Request):
 
 
 @router.post(
-    "/api/login", 
+    "/api/login",
     response_model=LoginResponse,
     summary="Логин",
-    description="Добавляет в куки токен админа. "
-    )
+    description="Добавляет в куки токен админа. ",
+)
 async def login(response: Response, data: LoginRequest):
     if data.username == Config.ADMIN_LOGIN and data.password == Config.ADMIN_PASSWORD:
         resp = JSONResponse(content={"status": "ok"})
@@ -36,11 +37,11 @@ async def login(response: Response, data: LoginRequest):
 
 
 @router.post(
-    "/api/logout", 
+    "/api/logout",
     response_model=LogoutResponse,
     summary="Выход",
-    description="Удаление из куки токен админа. "
-    )
+    description="Удаление из куки токен админа. ",
+)
 async def logout(response: Response):
     resp = JSONResponse(content={"status": "logged_out"})
     resp.delete_cookie("admin_token")
@@ -48,10 +49,10 @@ async def logout(response: Response):
 
 
 @router.get(
-    "/api/auth/status", 
+    "/api/auth/status",
     response_model=AuthStatus,
     summary="Получение статуса входа.",
-    )
+)
 async def auth_status(request: Request):
     token = request.cookies.get("admin_token")
     return AuthStatus(authorized=(token == Config.ADMIN_TOKEN))

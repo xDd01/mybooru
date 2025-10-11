@@ -1,19 +1,21 @@
 import os
-from fastapi import APIRouter, Depends, UploadFile, Form, HTTPException, Body
+
+from fastapi import APIRouter, Body, Depends, Form, HTTPException, UploadFile
 from sqlalchemy.orm import Session
+
 from config import Config
 from database import get_db
-from routes.auth import verify_admin
 from repositories.post_repository import PostRepository
-from utils.helpers import allowed_file, calculate_hashes
-from utils.thumbnails import generate_thumbnail
+from routes.auth import verify_admin
 from schemas import (
-    PostListResponse,
-    PostBase,
-    PostTagUpdateResponse,
     DeleteResponse,
+    PostBase,
+    PostListResponse,
+    PostTagUpdateResponse,
     UploadResponse,
 )
+from utils.helpers import allowed_file, calculate_hashes
+from utils.thumbnails import generate_thumbnail
 
 router = APIRouter(tags=["posts"])
 
@@ -39,9 +41,11 @@ def get_posts(
             filename=p.filename,
             file_type=p.file_type,
             tags=[t.name for t in p.tags],
-            thumbnail=f"{p.filename.rsplit('.', 1)[0]}.jpg"
-            if p.file_type == "image"
-            else None,
+            thumbnail=(
+                f"{p.filename.rsplit('.', 1)[0]}.jpg"
+                if p.file_type == "image"
+                else None
+            ),
         )
         for p in posts
     ]
@@ -69,9 +73,11 @@ def get_post(
         filename=post.filename,
         file_type=post.file_type,
         tags=[t.name for t in post.tags],
-        thumbnail=f"{post.filename.rsplit('.', 1)[0]}.jpg"
-        if post.file_type == "image"
-        else None,
+        thumbnail=(
+            f"{post.filename.rsplit('.', 1)[0]}.jpg"
+            if post.file_type == "image"
+            else None
+        ),
     )
 
 

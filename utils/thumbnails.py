@@ -1,5 +1,6 @@
 from PIL import Image
 
+
 def generate_thumbnail(source_path: str, dest_path: str, size=(300, 300)):
     try:
         with Image.open(source_path) as img:

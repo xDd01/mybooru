@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 import os
+
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from config import Config
 from database import Base, engine
-from routes import frontend, posts, files, tags, auth
+from routes import auth, files, frontend, posts, tags
 
 # --- Ensure folders exist ---
 os.makedirs(Config.UPLOAD_DIR, exist_ok=True)
@@ -32,4 +33,5 @@ app.include_router(frontend.router)
 # --- MAIN ---
 if __name__ == "__main__":
     import uvicorn
+
     uvicorn.run("main:app", host="0.0.0.0", port=8000, reload=True)

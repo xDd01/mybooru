@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 import argparse
-import os
-import requests
-import sys
 import json
+import os
+import sys
+
+import requests
 
 # === Настройки ===
 BASE_URL = "http://127.0.0.1:8000"  # Измени при деплое
